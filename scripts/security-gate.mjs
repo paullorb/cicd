@@ -249,9 +249,19 @@ export function splitSql(sql) {
 }
 
 const NON_TABLE_OBJECT = /^\s*(?:schema|function|functions|procedure|procedures|routine|routines|sequence|sequences|type|domain|language|foreign|large|database|tablespace|parameter|all\s+(?:functions|sequences|procedures|routines))\b/i;
-const OPEN_ROLES = new Set(["anon", "public", "authenticated"]);
+export const DEFAULT_OPEN_ROLES = ["anon", "public", "authenticated"];
 
-function sqlPieceFindings(piece) {
+// The roles a table grant may not reach. A repository whose members read
+// their own rows with their own session (RLS scoped to membership) names
+// `anon public` in SECURITY_GATE_OPEN_ROLES; `anon` and `public` stay closed
+// whatever it says, since no session-less caller may hold a table grant.
+export function parseOpenRoles(text) {
+  const named = String(text ?? "").split(/[\s,]+/).map((r) => r.trim().toLowerCase()).filter(Boolean);
+  if (!named.length) return new Set(DEFAULT_OPEN_ROLES);
+  return new Set(["anon", "public", ...named]);
+}
+
+function sqlPieceFindings(piece, openRoles) {
   const out = [];
   const flat = piece.replace(/\s+/g, " ");
   const grant = /\bgrant\b(.*?)\bon\b(.*?)\bto\b(.*)$/i.exec(flat);
@@ -263,7 +273,7 @@ function sqlPieceFindings(piece) {
       .split(",")
       .map((g) => g.trim().split(/\s+/)[0]?.toLowerCase())
       .filter(Boolean);
-    const open = grantees.filter((g) => OPEN_ROLES.has(g));
+    const open = grantees.filter((g) => openRoles.has(g));
     if (open.length) out.push(["sql-grant-open-role", `Grants table access to ${open.join(", ")}: the API keys reach those roles. Tables stay deny-all; the server reads them with the service role.`]);
   }
   if (/\bdisable\s+row\s+level\s+security\b/i.test(flat)) {
@@ -277,7 +287,7 @@ function sqlPieceFindings(piece) {
   return out;
 }
 
-export function sqlFindings(path, headText, addedLines) {
+export function sqlFindings(path, headText, addedLines, openRoles = new Set(DEFAULT_OPEN_ROLES)) {
   const findings = [];
   for (const statement of splitSql(headText)) {
     let touched = false;
@@ -293,7 +303,7 @@ export function sqlFindings(path, headText, addedLines) {
     }
     const seen = new Set();
     for (const piece of statement.text.split(/;|\$[A-Za-z_]*\$/)) {
-      for (const [rule, summary] of sqlPieceFindings(piece)) {
+      for (const [rule, summary] of sqlPieceFindings(piece, openRoles)) {
         if (seen.has(rule)) continue;
         seen.add(rule);
         findings.push(finding(rule, path, statement.startLine, summary));
@@ -1007,7 +1017,7 @@ export function readCommits(repoDir, from, to) {
     });
 }
 
-export function scanRepository({ repoDir, baseSha, headSha, headRef = "", patterns, guardPattern, gateCaller, gitleaksReport, acceptedPackages = [] }) {
+export function scanRepository({ repoDir, baseSha, headSha, headRef = "", patterns, guardPattern, gateCaller, gitleaksReport, acceptedPackages = [], openRoles = new Set(DEFAULT_OPEN_ROLES) }) {
   const mergeBase = git(repoDir, ["merge-base", baseSha, headSha]).trim();
   const nameStatus = git(repoDir, ["diff", "--no-renames", "--name-status", "-z", mergeBase, headSha]).split("\0");
   const statuses = new Map();
@@ -1028,7 +1038,7 @@ export function scanRepository({ repoDir, baseSha, headSha, headRef = "", patter
       findings.push(...serverActionFindings(path, headText, addedLines, guardPattern, changes.removedAfter));
     }
     if (isWorkflowFile(path)) findings.push(...workflowFindings(path, changes.added, { removed: changes.removed, gateCaller }));
-    if (headText !== null && path.endsWith(".sql")) findings.push(...sqlFindings(path, headText, addedLines));
+    if (headText !== null && path.endsWith(".sql")) findings.push(...sqlFindings(path, headText, addedLines, openRoles));
     if (path === "package-lock.json" && headText !== null) {
       const baseLock = showFile(repoDir, mergeBase, path);
       findings.push(...installScriptFindings(baseLock, headText));
@@ -1055,6 +1065,7 @@ async function commandScan() {
     gateCaller: env("GATE_CALLER", ""),
     gitleaksReport: existsSync(gitleaksPath) ? readFileSync(gitleaksPath, "utf8") : "not-run",
     acceptedPackages: parseAcceptedPackages(env("ACCEPTED_PACKAGES", "")),
+    openRoles: parseOpenRoles(env("OPEN_ROLES", "")),
   });
   writeFileSync(`${resultPath}.diff`, result.diff);
   writeFileSync(resultPath, JSON.stringify({ ...result, diff: undefined }, null, 2));

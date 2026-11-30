@@ -237,6 +237,9 @@ jobs:
           # The owner's accepted packages (`name` or `name@version`). A
           # repository variable on purpose: a pull request cannot change it.
           ACCEPTED_PACKAGES: ${{ vars.SECURITY_GATE_ACCEPTED_PACKAGES }}
+          # The roles a table grant may not reach; unset, anon, public and
+          # authenticated. A variable for the same reason as the one above.
+          OPEN_ROLES: ${{ vars.SECURITY_GATE_OPEN_ROLES }}
           GATE_CALLER: ${{ inputs.gate-caller }}
         run: node "$GATE" scan
 
