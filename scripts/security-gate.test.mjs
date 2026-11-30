@@ -15,6 +15,7 @@ import {
   dependencyNote,
   newPackageNotes,
   parseAcceptedPackages,
+  parseOpenRoles,
   detectAuthorFamilies,
   familyOfModel,
   exportedServerActions,
@@ -199,6 +200,21 @@ test("SQL rules fire on new statements only", () => {
     ["1:sql-grant-open-role", "4:sql-definer-search-path", "6:sql-disable-rls", "7:sql-policy-true", "10:sql-grant-open-role"],
   );
   assert.deepEqual(sqlFindings("x.sql", sql, new Set([3])), []);
+});
+
+test("SECURITY_GATE_OPEN_ROLES lets a membership-scoped repo grant to authenticated, never to anon or public", () => {
+  const sql = [
+    "grant select, insert on muk.notes to authenticated;", // 1
+    "grant select on muk.notes to anon;", // 2
+    "grant select on muk.notes to public, authenticated;", // 3
+  ].join("\n");
+  const lines = (roles) => sqlFindings("x.sql", sql, all(sql), parseOpenRoles(roles)).map((x) => x.line);
+  assert.deepEqual(lines(""), [1, 2, 3]);
+  assert.deepEqual(lines("anon public"), [2, 3]);
+  assert.deepEqual(lines("anon,public"), [2, 3]);
+  // A variable that names neither still keeps anon and public closed.
+  assert.deepEqual(lines("nobody"), [2, 3]);
+  assert.deepEqual([...parseOpenRoles(undefined)].sort(), ["anon", "authenticated", "public"]);
 });
 
 test("SQL rules see a grant inside a DO block", () => {

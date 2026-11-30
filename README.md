@@ -215,7 +215,11 @@ verdict.)
 - **Deterministic rules** (`scripts/security-gate.mjs`, tested by
   `scripts/security-gate.test.mjs` in the self-check), on the lines the PR
   adds; every finding blocks:
-  - migrations: a table grant to `anon`, `authenticated` or `public`;
+  - migrations: a table grant to `anon`, `authenticated` or `public`
+    (a repository whose members read the tables with their own session,
+    under RLS scoped to membership, sets the repository variable
+    `SECURITY_GATE_OPEN_ROLES` to `anon public`: a grant to `authenticated`
+    then passes, and `anon` and `public` are always closed);
     `security definer` without `set search_path`; `disable row level
     security`; a policy `using (true)` / `with check (true)` for anyone but
     `service_role`;
