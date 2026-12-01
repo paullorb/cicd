@@ -222,6 +222,34 @@ test("SQL rules see a grant inside a DO block", () => {
   assert.deepEqual(rules(sqlFindings("x.sql", sql, new Set([3]))), ["sql-grant-open-role"]);
 });
 
+test("SECURITY DEFINER named in a DO block that defines no function is not a definition", () => {
+  // The shape of an allowlist assert: the words appear in a string, the edit adds a name.
+  const allowlist = [
+    "do $$", // 1
+    "declare", // 2
+    "  allowed text[] := array[", // 3
+    "    'muk.door_counts(uuid)',", // 4
+    "    'muk.new_function(uuid)'", // 5
+    "  ];", // 6
+    "begin", // 7
+    "  raise exception 'unreviewed SECURITY DEFINER function: %', allowed[1];", // 8
+    "end $$;", // 9
+  ].join("\n");
+  assert.deepEqual(sqlFindings("scripts/assert.sql", allowlist, new Set([5])), []);
+
+  // A definition is still a definition wherever it sits: bare, altered, or run from a DO block.
+  const defined = (sql) => rules(sqlFindings("x.sql", sql, all(sql)));
+  assert.deepEqual(defined("do $$\nbegin\n  execute 'create function f() returns void language sql security definer as ''select 1''';\nend $$;"), ["sql-definer-search-path"]);
+  assert.deepEqual(defined("do $$\nbegin\n  create or replace function f() returns void language sql security definer as $f$ select 1 $f$;\nend $$;"), ["sql-definer-search-path"]);
+  assert.deepEqual(defined("alter function f() security definer;"), ["sql-definer-search-path"]);
+  assert.deepEqual(defined("create procedure p() language sql security definer as $$ select 1 $$;"), ["sql-definer-search-path"]);
+  assert.deepEqual(defined("alter function f() security definer set search_path = '';"), []);
+
+  // The other rules read that same block as before: a grant to anon in it still blocks.
+  const granting = allowlist.replace("  raise exception", "  grant select on muk.notes to anon;\n  raise exception");
+  assert.deepEqual(rules(sqlFindings("scripts/assert.sql", granting, all(granting))), ["sql-grant-open-role"]);
+});
+
 const ACTIONS = `"use server";
 
 import { getOwner } from "@/lib/supabase-server";
