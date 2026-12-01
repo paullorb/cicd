@@ -287,6 +287,13 @@ function sqlPieceFindings(piece, openRoles) {
   return out;
 }
 
+// A statement can only make a function SECURITY DEFINER by creating or
+// altering one. The words alone, in a string or an error message of a DO
+// block that defines nothing (an allowlist assert, say), are not a definition.
+// Matched anywhere in the statement, so a definition a DO block runs through
+// `execute '…'` is still seen.
+const DEFINES_ROUTINE = /\b(?:create(?:\s+or\s+replace)?|alter)\s+(?:function|procedure|routine)\b/i;
+
 export function sqlFindings(path, headText, addedLines, openRoles = new Set(DEFAULT_OPEN_ROLES)) {
   const findings = [];
   for (const statement of splitSql(headText)) {
@@ -298,7 +305,7 @@ export function sqlFindings(path, headText, addedLines, openRoles = new Set(DEFA
       }
     }
     if (!touched) continue;
-    if (/\bsecurity\s+definer\b/i.test(statement.text) && !/\bset\s+search_path\b/i.test(statement.text)) {
+    if (DEFINES_ROUTINE.test(statement.text) && /\bsecurity\s+definer\b/i.test(statement.text) &&!/\bset\s+search_path\b/i.test(statement.text)) {
       findings.push(finding("sql-definer-search-path", path, statement.startLine, "SECURITY DEFINER without `set search_path`: the function runs as its owner and resolves names through a caller-controlled path."));
     }
     const seen = new Set();
