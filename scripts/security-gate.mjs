@@ -292,7 +292,10 @@ function sqlPieceFindings(piece, openRoles) {
 // block that defines nothing (an allowlist assert, say), are not a definition.
 // Matched anywhere in the statement, so a definition a DO block runs through
 // `execute '…'` is still seen.
-const DEFINES_ROUTINE = /\b(?:create(?:\s+or\s+replace)?|alter)\s+(?:function|procedure|routine)\b/i;
+// Comments inside a dollar-quoted body are kept by splitSql, so the keywords
+// may be separated by `/* … */` or `-- …` as well as whitespace.
+const SQL_GAP = String.raw`(?:\s|/\*[\s\S]*?\*/|--[^\n]*)+`;
+const DEFINES_ROUTINE = new RegExp(String.raw`\b(?:create(?:${SQL_GAP}or${SQL_GAP}replace)?|alter)${SQL_GAP}(?:function|procedure|routine)\b`, "i");
 
 export function sqlFindings(path, headText, addedLines, openRoles = new Set(DEFAULT_OPEN_ROLES)) {
   const findings = [];
