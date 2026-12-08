@@ -295,15 +295,18 @@ function sqlPieceFindings(piece, openRoles) {
 // Comments inside a dollar-quoted body are kept by splitSql, so they are
 // blanked here before the keywords are matched: block comments nest in
 // PostgreSQL (`/* a /* b */ a */`), which no regular expression follows, and a
-// scan is linear however many comments a statement holds. Single-quoted
-// strings are skipped whole, so `--` or `/*` inside one is not a comment.
-export function blankSqlComments(text) {
+// scan is linear however many comments a statement holds. With `quotes`,
+// single-quoted strings and double-quoted identifiers are skipped whole, so
+// `--` or `/*` inside one is not a comment; without, the text of a string is
+// scanned too, which is how a definition an `execute` string runs is read.
+export function blankSqlComments(text, quotes = true) {
   let out = "";
   let i = 0;
   while (i < text.length) {
-    if (text[i] === "'") {
+    const quote = text[i];
+    if (quotes && (quote === "'" || quote === '"')) {
       let end = i + 1;
-      while (end < text.length && !(text[end] === "'" && text[end + 1] !== "'")) end += text[end] === "'" ? 2 : 1;
+      while (end < text.length && !(text[end] === quote && text[end + 1] !== quote)) end += text[end] === quote ? 2 : 1;
       out += text.slice(i, end + 1);
       i = end + 1;
     } else if (text.startsWith("--", i)) {
@@ -335,6 +338,11 @@ export function blankSqlComments(text) {
   return out;
 }
 const DEFINES_ROUTINE = /\b(?:create(?:\s+or\s+replace)?|alter)\s+(?:function|procedure|routine)\b/i;
+// Read both ways, so neither a quote nor a comment can hide a definition: a
+// `--` in an identifier blanks nothing when quotes are respected, and a
+// comment inside an `execute` string is blanked when they are not.
+const definesRoutine = (text) =>
+  DEFINES_ROUTINE.test(blankSqlComments(text)) || DEFINES_ROUTINE.test(blankSqlComments(text, false));
 
 export function sqlFindings(path, headText, addedLines, openRoles = new Set(DEFAULT_OPEN_ROLES)) {
   const findings = [];
@@ -347,7 +355,7 @@ export function sqlFindings(path, headText, addedLines, openRoles = new Set(DEFA
       }
     }
     if (!touched) continue;
-    if (DEFINES_ROUTINE.test(blankSqlComments(statement.text)) && /\bsecurity\s+definer\b/i.test(statement.text) &&!/\bset\s+search_path\b/i.test(statement.text)) {
+    if (definesRoutine(statement.text) && /\bsecurity\s+definer\b/i.test(statement.text) &&!/\bset\s+search_path\b/i.test(statement.text)) {
       findings.push(finding("sql-definer-search-path", path, statement.startLine, "SECURITY DEFINER without `set search_path`: the function runs as its owner and resolves names through a caller-controlled path."));
     }
     const seen = new Set();
