@@ -293,8 +293,11 @@ function sqlPieceFindings(piece, openRoles) {
 // Matched anywhere in the statement, so a definition a DO block runs through
 // `execute '…'` is still seen.
 // Comments inside a dollar-quoted body are kept by splitSql, so the keywords
-// may be separated by `/* … */` or `-- …` as well as whitespace.
-const SQL_GAP = String.raw`(?:\s|/\*[\s\S]*?\*/|--[^\n]*)+`;
+// may be separated by `/* … */` or `-- …` as well as whitespace. A block
+// comment cannot run past its first `*/` and a line comment runs to its end of
+// line, so a gap splits into comments one way only and cannot backtrack
+// exponentially over a run of comments.
+const SQL_GAP = String.raw`(?:\s|/\*(?:[^*]|\*(?!/))*\*/|--[^\n]*(?:\n|$))+`;
 const DEFINES_ROUTINE = new RegExp(String.raw`\b(?:create(?:${SQL_GAP}or${SQL_GAP}replace)?|alter)${SQL_GAP}(?:function|procedure|routine)\b`, "i");
 
 export function sqlFindings(path, headText, addedLines, openRoles = new Set(DEFAULT_OPEN_ROLES)) {
