@@ -242,6 +242,9 @@ test("SECURITY DEFINER named in a DO block that defines no function is not a def
   assert.deepEqual(defined("do $$\nbegin\n  execute 'create function f() returns void language sql security definer as ''select 1''';\nend $$;"), ["sql-definer-search-path"]);
   assert.deepEqual(defined("do $$\nbegin\n  create or replace function f() returns void language sql security definer as $f$ select 1 $f$;\nend $$;"), ["sql-definer-search-path"]);
   assert.deepEqual(defined("alter function f() security definer;"), ["sql-definer-search-path"]);
+  assert.deepEqual(defined("do $$\nbegin\n  create /* migration helper */ function f() returns void language sql security definer as $f$ select 1 $f$;\nend $$;"), ["sql-definer-search-path"]);
+  assert.deepEqual(defined("do $$\nbegin\n  create or /* a */ replace -- b\n function f() returns void language sql security definer as $f$ select 1 $f$;\nend $$;"), ["sql-definer-search-path"]);
+  assert.deepEqual(defined("do $$\nbegin\n  create /* migration helper */ function f() returns void language sql security definer set search_path = '' as $f$ select 1 $f$;\nend $$;"), []);
   assert.deepEqual(defined("create procedure p() language sql security definer as $$ select 1 $$;"), ["sql-definer-search-path"]);
   assert.deepEqual(defined("alter function f() security definer set search_path = '';"), []);
 
