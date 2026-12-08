@@ -247,6 +247,11 @@ test("SECURITY DEFINER named in a DO block that defines no function is not a def
   assert.deepEqual(defined("do $$\nbegin\n  create /* migration helper */ function f() returns void language sql security definer set search_path = '' as $f$ select 1 $f$;\nend $$;"), []);
   assert.deepEqual(defined("create procedure p() language sql security definer as $$ select 1 $$;"), ["sql-definer-search-path"]);
   assert.deepEqual(defined("alter function f() security definer set search_path = '';"), []);
+  // A run of comments after `create` that leads to no routine is read in linear time.
+  const started = Date.now();
+  assert.deepEqual(defined(`do $$\nbegin\n  create ${"/*x*/".repeat(26)} table t(x int);\nend $$;`), []);
+  assert.deepEqual(defined(`do $$\nbegin\n  create ${"-- x\n".repeat(26)} table t(x int);\nend $$;`), []);
+  assert.ok(Date.now() - started < 1000, "a run of comments must not backtrack");
 
   // The other rules read that same block as before: a grant to anon in it still blocks.
   const granting = allowlist.replace("  raise exception", "  grant select on muk.notes to anon;\n  raise exception");
