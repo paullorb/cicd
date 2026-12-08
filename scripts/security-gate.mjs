@@ -292,13 +292,49 @@ function sqlPieceFindings(piece, openRoles) {
 // block that defines nothing (an allowlist assert, say), are not a definition.
 // Matched anywhere in the statement, so a definition a DO block runs through
 // `execute '…'` is still seen.
-// Comments inside a dollar-quoted body are kept by splitSql, so the keywords
-// may be separated by `/* … */` or `-- …` as well as whitespace. A block
-// comment cannot run past its first `*/` and a line comment runs to its end of
-// line, so a gap splits into comments one way only and cannot backtrack
-// exponentially over a run of comments.
-const SQL_GAP = String.raw`(?:\s|/\*(?:[^*]|\*(?!/))*\*/|--[^\n]*(?:\n|$))+`;
-const DEFINES_ROUTINE = new RegExp(String.raw`\b(?:create(?:${SQL_GAP}or${SQL_GAP}replace)?|alter)${SQL_GAP}(?:function|procedure|routine)\b`, "i");
+// Comments inside a dollar-quoted body are kept by splitSql, so they are
+// blanked here before the keywords are matched: block comments nest in
+// PostgreSQL (`/* a /* b */ a */`), which no regular expression follows, and a
+// scan is linear however many comments a statement holds. Single-quoted
+// strings are skipped whole, so `--` or `/*` inside one is not a comment.
+export function blankSqlComments(text) {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] === "'") {
+      let end = i + 1;
+      while (end < text.length && !(text[end] === "'" && text[end + 1] !== "'")) end += text[end] === "'" ? 2 : 1;
+      out += text.slice(i, end + 1);
+      i = end + 1;
+    } else if (text.startsWith("--", i)) {
+      const end = text.indexOf("\n", i);
+      const stop = end === -1 ? text.length : end;
+      out += " ".repeat(stop - i);
+      i = stop;
+    } else if (text.startsWith("/*", i)) {
+      let depth = 0;
+      let j = i;
+      do {
+        if (text.startsWith("/*", j)) {
+          depth += 1;
+          j += 2;
+        } else if (text.startsWith("*/", j)) {
+          depth -= 1;
+          j += 2;
+        } else {
+          j += 1;
+        }
+      } while (depth > 0 && j < text.length);
+      out += text.slice(i, j).replace(/[^\n]/g, " ");
+      i = j;
+    } else {
+      out += text[i];
+      i += 1;
+    }
+  }
+  return out;
+}
+const DEFINES_ROUTINE = /\b(?:create(?:\s+or\s+replace)?|alter)\s+(?:function|procedure|routine)\b/i;
 
 export function sqlFindings(path, headText, addedLines, openRoles = new Set(DEFAULT_OPEN_ROLES)) {
   const findings = [];
@@ -311,7 +347,7 @@ export function sqlFindings(path, headText, addedLines, openRoles = new Set(DEFA
       }
     }
     if (!touched) continue;
-    if (DEFINES_ROUTINE.test(statement.text) && /\bsecurity\s+definer\b/i.test(statement.text) &&!/\bset\s+search_path\b/i.test(statement.text)) {
+    if (DEFINES_ROUTINE.test(blankSqlComments(statement.text)) && /\bsecurity\s+definer\b/i.test(statement.text) &&!/\bset\s+search_path\b/i.test(statement.text)) {
       findings.push(finding("sql-definer-search-path", path, statement.startLine, "SECURITY DEFINER without `set search_path`: the function runs as its owner and resolves names through a caller-controlled path."));
     }
     const seen = new Set();
