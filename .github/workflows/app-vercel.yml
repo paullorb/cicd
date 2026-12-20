@@ -31,6 +31,14 @@ on:
         required: false
         default: ""
         type: string
+      environment:
+        description: >-
+          Optional GitHub environment the job runs in, for a caller that keeps
+          its Vercel secrets there rather than at repository level (muk keeps
+          them in `Production`, main-only). Empty means no environment.
+        required: false
+        default: ""
+        type: string
     secrets:
       VERCEL_TOKEN:
         required: true
@@ -59,6 +67,8 @@ jobs:
     name: Deploy app to Vercel, production
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ${{ fromJSON(vars.CI_LABELS || '["self-hosted","app-ci"]') }}
+    # An empty name runs the job outside any environment, as before.
+    environment: ${{ inputs.environment }}
     timeout-minutes: 20
     env:
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
